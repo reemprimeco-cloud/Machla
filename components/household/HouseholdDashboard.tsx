@@ -8,6 +8,9 @@ import { QuickInviteWorker } from "@/components/household/QuickInviteWorker";
 import { InstallGuide } from "@/components/pwa/InstallGuide";
 import { BasketIcon, ChevronIcon, ListIcon, PersonIcon, SearchIcon } from "@/components/ui/Icons";
 import { Card, GlassIconButton, Screen } from "@/components/ui/Primitives";
+import { CategoryGrid } from "@/components/worker/CategoryGrid";
+import { SearchBox } from "@/components/worker/WorkerChrome";
+import type { Category } from "@/lib/catalog/queries";
 import type { HouseholdList } from "@/lib/list/household";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 import type { MessageKey } from "@/lib/i18n/messages";
@@ -29,16 +32,19 @@ import type { MessageKey } from "@/lib/i18n/messages";
  * actually came here to look at; inviting a second helper is a rarer
  * enough need that Settings → Invitations is fine for it.
  *
- * Two lists, one screen, and they used to be easy to mix up: the
+ * Two things, one screen, and they used to be easy to mix up: the
  * gradient hero card (what a helper sent, needing this person's review)
- * sat right above a flat "My own list" button (this person's own
- * errand, unrelated to the helper) with nothing telling them apart but
- * shape and color. Each now sits under its own plain-language label —
- * "A request from {name}" / "Your own shopping" — so which is which
- * reads before either card does (2026-09 feedback). The category grid
- * that used to sit between them is gone entirely: it only ever
- * previewed the same categories "My own list" opens onto, so it was a
- * second path to the same screen, not a second capability. */
+ * and this person's own shopping (unrelated to the helper). The hero
+ * carries its sender chip ("A request from {name}"); the search box and
+ * category grid below it are the owner's own shopping.
+ *
+ * The category grid was removed in 2026-09 (it only duplicated the
+ * screen "My own list" opened onto) and is back as of 2026-12, because
+ * that extra tap was the complaint: the products are what this person
+ * opens the app for, so they sit directly under the hero instead of
+ * behind a tile. app/home/shop is still the destination of every tap —
+ * this is the same SearchBox and CategoryGrid, just on the landing
+ * screen. "My own list" now only shows once there's a draft to continue. */
 export function HouseholdDashboard({
   householdId,
   householdName,
@@ -46,6 +52,7 @@ export function HouseholdDashboard({
   memberCount,
   recentLists,
   openCount,
+  categories,
   ownListItemCount,
   displayName,
   greetingKey,
@@ -59,12 +66,13 @@ export function HouseholdDashboard({
   recentLists: HouseholdList[];
   openCount: number;
   unreadCount: number;
+  /** Active categories in aisle order (app/home/dashboard/page.tsx —
+   * getCategories), shown as the grid under the hero. */
+  categories: Category[];
   /** Items already on the caller's own draft (app/home/dashboard/page.tsx
-   * — getDraftList). Decides where "My own list" points: straight into
-   * the review screen when there's something to review, the categories
-   * grid to start one when there isn't (2026-09 feedback: landing back
-   * on categories every time forces a detour once you're already
-   * shopping). */
+   * — getDraftList). "My own list" only renders when this is above zero:
+   * with nothing on the draft there is nothing to continue, and the
+   * categories to start from are already on this screen. */
   ownListItemCount: number;
   displayName: string | null;
   greetingKey: MessageKey;
@@ -129,57 +137,59 @@ export function HouseholdDashboard({
           top-start) rather than above it — MACHLA_UI_REFRESH.md §4.1. */}
       {heroList ? <HeroListCard list={heroList} /> : <EmptyHero />}
 
-      {/* Same mechanism a helper uses to build and send a list
-          (app/home/shop/*, a `basePath`-scoped reuse of the worker
-          screens) — for the things the owner/member wants to buy
-          themselves, not through a helper. A 2-column quick-actions grid
-          (§4.1.4) replaces the previous two full-width cards; same
-          destinations and handlers, just laid out side by side when
-          there's a second tile to show.
-          Skips the categories grid straight to the review screen once
-          there's already something on the draft — that screen's own
-          Back link (app/home/shop/list/page.tsx) returns here, one step,
-          not to a categories grid this visit never passed through. */}
-      {/* The full list inbox lives at /home/lists (ListsInbox.tsx). Its
+      {/* Quick actions (§4.1.4), each shown only when it has something to
+          point at. "My own list" resumes the owner's own draft — the same
+          mechanism a helper uses to build and send a list (app/home/shop/*,
+          a `basePath`-scoped reuse of the worker screens) — straight into
+          its review screen, whose own Back link (app/home/shop/list/
+          page.tsx) returns here. With an empty draft there's nothing to
+          resume, and the categories to start one are right below.
+          The full list inbox lives at /home/lists (ListsInbox.tsx). Its
           tile is shown only past one open list: with zero or one, heroList
           above already covers it, and this tile would just repeat the
-          same list under a second link. */}
-      {openCount > 1 ? (
-        <div className="grid grid-cols-2 gap-3">
-          <OwnListTile ownListItemCount={ownListItemCount} />
-          <Link
-            href="/home/lists"
-            className="flex flex-col gap-3 rounded-card border border-glass-border bg-glass-bg p-[18px] shadow-card backdrop-blur-[20px] transition-colors duration-150 ease-hl active:bg-white/40"
-          >
-            <span
-              aria-hidden
-              className="flex size-[46px] items-center justify-center rounded-icon bg-[#0B1F3F] text-white"
+          same list under a second link. Side by side when both show. */}
+      {ownListItemCount > 0 || openCount > 1 ? (
+        <div className={ownListItemCount > 0 && openCount > 1 ? "grid grid-cols-2 gap-3" : ""}>
+          {ownListItemCount > 0 ? <OwnListTile ownListItemCount={ownListItemCount} /> : null}
+          {openCount > 1 ? (
+            <Link
+              href="/home/lists"
+              className="flex flex-col gap-3 rounded-card border border-glass-border bg-glass-bg p-[18px] shadow-card backdrop-blur-[20px] transition-colors duration-150 ease-hl active:bg-white/40"
             >
-              <ListIcon className="size-6" />
-            </span>
-            <div>
-              <p className="text-[17px] font-bold text-ink">{t("hlists.lists")}</p>
-              <span className="mt-1 inline-block rounded-pill bg-badge-pink-bg px-2 py-0.5 text-xs font-semibold text-badge-pink-text">
-                {t("hlists.openLists", { count: openCount })}
+              <span
+                aria-hidden
+                className="flex size-[46px] items-center justify-center rounded-icon bg-[#0B1F3F] text-white"
+              >
+                <ListIcon className="size-6" />
               </span>
-            </div>
-          </Link>
+              <div>
+                <p className="text-[17px] font-bold text-ink">{t("hlists.lists")}</p>
+                <span className="mt-1 inline-block rounded-pill bg-badge-pink-bg px-2 py-0.5 text-xs font-semibold text-badge-pink-text">
+                  {t("hlists.openLists", { count: openCount })}
+                </span>
+              </div>
+            </Link>
+          ) : null}
         </div>
-      ) : (
-        <OwnListTile ownListItemCount={ownListItemCount} />
-      )}
+      ) : null}
+
+      <SearchBox basePath="/home/shop" />
+
+      <section className="space-y-3">
+        <h2 className="text-[17px] font-bold text-ink">{t("worker.categories")}</h2>
+        <CategoryGrid categories={categories} basePath="/home/shop" />
+      </section>
     </Screen>
   );
 }
 
-/** "قائمتي الخاصة" quick-action tile — §4.1.4. Same destination logic as
- * before: straight into the review screen once the draft has something on
- * it, the categories grid to start one when it doesn't. */
+/** "قائمتي الخاصة" quick-action tile — §4.1.4. Resumes the draft: only
+ * rendered when it has items, so it always points at the review screen. */
 function OwnListTile({ ownListItemCount }: { ownListItemCount: number }) {
   const { t } = useLocale();
   return (
     <Link
-      href={ownListItemCount > 0 ? "/home/shop/list" : "/home/shop"}
+      href="/home/shop/list"
       className="flex flex-col gap-3 rounded-card border border-glass-border bg-glass-bg p-[18px] shadow-card backdrop-blur-[20px] transition-colors duration-150 ease-hl active:bg-white/40"
     >
       <span
@@ -191,9 +201,7 @@ function OwnListTile({ ownListItemCount }: { ownListItemCount: number }) {
       <div>
         <p className="text-[17px] font-bold text-ink">{t("home.myOwnList")}</p>
         <p className="hl-caption mt-0.5">
-          {ownListItemCount > 0
-            ? t("home.ownListContinue", { count: ownListItemCount })
-            : t("home.ownListHint")}
+          {t("home.ownListContinue", { count: ownListItemCount })}
         </p>
       </div>
     </Link>

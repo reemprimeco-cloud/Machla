@@ -1,5 +1,6 @@
 import { HouseholdDashboard } from "@/components/household/HouseholdDashboard";
 import { getServerUserProfile } from "@/lib/auth/session";
+import { getCategories } from "@/lib/catalog/queries";
 import { greetingKeyForNow } from "@/lib/household/greeting";
 import { requireActiveSubscription, requireHouseholdAccess } from "@/lib/household/guard";
 import { getActiveMemberships, getHouseholdMembers } from "@/lib/household/queries";
@@ -8,29 +9,29 @@ import { getDraftList } from "@/lib/list/queries";
 import { getUnreadCount } from "@/lib/notifications/queries";
 
 /** The currently-selected household's dashboard (see `app/home/page.tsx`
- * for the switcher that picks which one): incoming lists first. People
- * and invitations live in Settings (app/home/settings/page.tsx).
+ * for the switcher that picks which one): incoming lists first, then the
+ * categories to shop from. People and invitations live in Settings
+ * (app/home/settings/page.tsx).
  *
- * No categories fetch here (2026-09): the dashboard no longer previews
- * them — that grid only ever duplicated the one "My own list" itself
- * opens onto (app/home/shop).
- *
- * The caller's own draft (getDraftList — same query WorkerPage uses for
- * the worker's item badge) decides where "My own list" points: straight
- * into the review screen when there's already something on it, or the
- * categories grid to start one when there isn't (2026-09 feedback: don't
- * force a categories screen back onto someone who's already shopping). */
+ * Categories are back on this screen (2026-12: reaching the products took
+ * an extra tap through "My own list" every time). They were removed once
+ * before (2026-09) as a duplicate path to app/home/shop — now that path IS
+ * this screen, and "My own list" only appears once there's a draft to
+ * continue (getDraftList — same query WorkerPage uses for the worker's
+ * item badge). getCategories is cache()'d and cross-request cached
+ * (lib/catalog/queries.ts), so this adds no per-visit database read. */
 export default async function DashboardPage() {
   const membership = await requireHouseholdAccess();
   await requireActiveSubscription(membership);
 
-  const [members, lists, unreadCount, profile, draft, memberships] = await Promise.all([
+  const [members, lists, unreadCount, profile, draft, memberships, categories] = await Promise.all([
     getHouseholdMembers(membership.householdId),
     getHouseholdLists(membership.householdId),
     getUnreadCount(),
     getServerUserProfile(),
     getDraftList(membership.householdId),
     getActiveMemberships(),
+    getCategories(),
   ]);
 
   return (
@@ -42,6 +43,7 @@ export default async function DashboardPage() {
       recentLists={lists.slice(0, 3)}
       openCount={lists.filter(isOpen).length}
       unreadCount={unreadCount}
+      categories={categories}
       ownListItemCount={draft?.itemCount ?? 0}
       displayName={profile?.display_name ?? null}
       greetingKey={greetingKeyForNow()}
